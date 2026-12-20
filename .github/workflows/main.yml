@@ -1,50 +1,81 @@
 
-name: Build APK
+name: Comet Live - Build APK
 
 on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Comet Live
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v5
 
+      # 2. Extract project
       - name: Extract Comet Live
         run: |
-          ls -lah
           unzip -q CometLive.zip -d extracted
+          echo "Project files:"
           find extracted -maxdepth 3 -type f | head -100
 
+      # 3. Setup Java 17
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # 4. Install Android SDK Command-line Tools
+      - name: Install Android SDK
+        run: |
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
 
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+            -O android-tools.zip
+
+          unzip -q android-tools.zip -d "$HOME/android-sdk/cmdline-tools"
+
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" \
+             "$HOME/android-sdk/cmdline-tools/latest"
+
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+
+          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
+
+      # 5. Verify SDK
       - name: Verify Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           sdkmanager --version
           sdkmanager --list
 
+      # 6. Install Android SDK packages
+      - name: Install SDK Packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      # 7. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
+      # 8. Build APK
       - name: Build Comet Live APK
         working-directory: extracted/CometLive
         run: |
           gradle assembleDebug --no-daemon
 
+      # 9. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
