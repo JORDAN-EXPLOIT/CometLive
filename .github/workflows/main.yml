@@ -14,15 +14,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v5
 
-      # 2. Extract project
+      # 2. Extract Project ZIP
       - name: Extract Comet Live
         run: |
           unzip -q CometLive.zip -d extracted
-          echo "Project files:"
+
+          echo "Project structure:"
           find extracted -maxdepth 3 -type f | head -100
 
       # 3. Setup Java 17
@@ -32,15 +33,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 4. Install Android SDK Command-line Tools
+      # 4. Install Android SDK
       - name: Install Android SDK
         run: |
           mkdir -p "$HOME/android-sdk/cmdline-tools"
 
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+          wget -q \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
             -O android-tools.zip
 
-          unzip -q android-tools.zip -d "$HOME/android-sdk/cmdline-tools"
+          unzip -q android-tools.zip \
+            -d "$HOME/android-sdk/cmdline-tools"
 
           mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" \
              "$HOME/android-sdk/cmdline-tools/latest"
@@ -51,34 +54,64 @@ jobs:
           echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
 
-      # 5. Verify SDK
+      # 5. Verify Android SDK
       - name: Verify Android SDK
         run: |
           sdkmanager --version
           sdkmanager --list
 
-      # 6. Install Android SDK packages
+      # 6. Install Android SDK Packages
       - name: Install SDK Packages
         run: |
           yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       # 7. Setup Gradle
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.7'
 
       # 8. Build APK
-      - name: Build Comet Live APK
+      - name: Build Comet Live
         working-directory: extracted/CometLive
         run: |
           gradle assembleDebug --no-daemon
 
-      # 9. Upload APK
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      # 9. Verify APK
+      - name: Verify APK
+        working-directory: extracted/CometLive
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK not found!"
+            exit 1
+          fi
+
+          echo "APK information:"
+          ls -lh "$APK"
+          file "$APK"
+
+          echo "Checking APK archive integrity..."
+          unzip -t "$APK"
+
+          echo "Verifying APK signature..."
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" \
+            verify --verbose "$APK"
+
+          echo "Calculating SHA256:"
+          sha256sum "$APK"
+
+      # 10. Upload APK Directly
+      - name: Upload Comet Live APK
+        uses: actions/upload-artifact@v7
         with:
-          name: CometLive-debug-apk
-          path: extracted/CometLive/app/build/outputs/apk/debug/*.apk
+          name: CometLive-APK
+          path: extracted/CometLive/app/build/outputs/apk/debug/app-debug.apk
+          archive: false
           if-no-files-found: error
